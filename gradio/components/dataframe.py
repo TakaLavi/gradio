@@ -405,7 +405,7 @@ class Dataframe(Component):
         if isinstance(value, (str, pd.DataFrame)):
             if isinstance(value, str):
                 value = pd.read_csv(value)  # type: ignore
-            return value.to_dict(orient="split")["data"]
+            return Dataframe.__missing_as_none(value.to_dict(orient="split")["data"])
         elif isinstance(value, Styler):
             df: pd.DataFrame = value.data  # type: ignore
             hidden_columns = getattr(value, "hidden_columns", [])
@@ -413,7 +413,7 @@ class Dataframe(Component):
                 i for i, _ in enumerate(df.columns) if i not in hidden_columns
             ]
             df = df.iloc[:, visible_cols]
-            return df.to_dict(orient="split")["data"]
+            return Dataframe.__missing_as_none(df.to_dict(orient="split")["data"])
         elif _is_polars_available() and isinstance(value, _import_polars().DataFrame):
             df_dict = value.to_dict()  # type: ignore
             data = list(zip(*df_dict.values()))
@@ -432,6 +432,17 @@ class Dataframe(Component):
             raise ValueError(
                 f"Cannot process value of type {type(value)} in gr.Dataframe"
             )
+
+    @staticmethod
+    def __missing_as_none(data: list[list[Any]]) -> list[list[Any]]:
+        # Pandas missing datetimes (NaT) survive to_dict() and are encoded as the string "NaT",
+        # which the frontend sends back as a filled value. Send JSON null so the cell stays missing.
+        import pandas as pd
+
+        return [
+            [None if cell is pd.NaT or cell is pd.NA else cell for cell in row]
+            for row in data
+        ]
 
     @staticmethod
     def get_metadata(
